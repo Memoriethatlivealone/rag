@@ -55,6 +55,7 @@ class KnowledgeBaseService(object):
             # 本地中文 embedding 模型，不需要 API Key
             embedding_function=HuggingFaceEmbeddings(
                 model_name="BAAI/bge-small-zh-v1.5",
+                model_kwargs={"local_files_only": True},  # 只用本地缓存，避免联网检查卡住
                 encode_kwargs={"normalize_embeddings": True},  # 向量归一化
             ),
             persist_directory=config.persist_directory,  # 本地持久化目录
@@ -74,26 +75,29 @@ class KnowledgeBaseService(object):
         if check_md5(md5_hex):
             return "[跳过]内容已存在知识库中"
 
-        # ② 按长度决定是否切分
+        # ② 同一来源文件重新上传时，先删除旧版本，保证每个文件只保留最新一份
+        self.chroma.delete(where={"source": filename})
+
+        # ③ 按长度决定是否切分
         if len(data) > config.max_split_char_number:
             knowledge_chunks = self.spliter.split_text(data)
         else:
             knowledge_chunks = [data]  # 短文本整篇作为一个片段
 
-        # ③ 每个片段附带相同的元数据
+        # ④ 每个片段附带相同的元数据
         metadata = {
             "source": filename,  # 来源文件名
             "create_time": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),  # 入库时间
             "operator": "memory",  # 操作者标记
         }
 
-        # ④ 写入 Chroma：内部会自动把每个片段向量化
+        # ⑤ 写入 Chroma：内部会自动把每个片段向量化
         self.chroma.add_texts(
             knowledge_chunks,
             metadatas=[metadata for _ in knowledge_chunks],
         )
 
-        # ⑤ 成功后记录 md5，下次上传相同内容就能跳过
+        # ⑥ 成功后记录 md5，下次上传相同内容就能跳过
         save_md5(md5_hex)
         return "[成功]内容已成功载入向量库"
 
