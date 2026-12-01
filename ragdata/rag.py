@@ -87,3 +87,4 @@ if __name__ == "__main__":
     #创建RagService实例
     res = RagService().chain.invoke({"question": "鸣人的忍术有哪些"}, config=session_config)
     print(res)
+    #11
